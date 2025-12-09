@@ -1,0 +1,38 @@
+#!/bin/bash
+# Pre-commit hook for portable-nx-cache
+# Runs gofmt, go vet, and go test before allowing commit
+
+set -e
+
+echo "Running pre-commit checks..."
+
+# Run gofmt
+echo "1. Running gofmt..."
+GOFMT_OUTPUT=$(gofmt -l .)
+if [ -n "$GOFMT_OUTPUT" ]; then
+    echo "Error: The following files need formatting:"
+    echo "$GOFMT_OUTPUT"
+    echo ""
+    echo "Run: gofmt -w ."
+    exit 1
+fi
+echo "✓ gofmt passed"
+
+# Run go vet
+echo "2. Running go vet..."
+if ! go vet ./...; then
+    echo "Error: go vet found issues"
+    exit 1
+fi
+echo "✓ go vet passed"
+
+# Run tests (including concurrency tests)
+echo "3. Running tests..."
+if ! go test -v ./...; then
+    echo "Error: Tests failed"
+    exit 1
+fi
+echo "✓ All tests passed"
+
+echo ""
+echo "All pre-commit checks passed! ✓"

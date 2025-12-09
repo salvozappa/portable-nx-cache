@@ -2,22 +2,26 @@
 
 A simple in-memory remote cache server implementation for Nx build system.
 
-## Install
+## Setup
+
+After cloning the repository, run:
 
 ```bash
-go mod download
+make
 ```
+
+This will install git hooks and download dependencies.
 
 ## Test
 
 ```bash
-go test
+make test
 ```
 
 ## Build
 
 ```bash
-go build -o nx-cache-server
+make build
 ```
 
 ## Run
@@ -25,6 +29,12 @@ go build -o nx-cache-server
 ```bash
 export PORTABLE_NX_CACHE_TOKEN=your-secret-token
 export PORTABLE_NX_CACHE_PORT=8080  # optional, defaults to 8080
+make run
+```
+
+Or run the binary directly:
+
+```bash
 ./nx-cache-server
 ```
 
