@@ -8,15 +8,17 @@ import (
 )
 
 type CacheServer struct {
-	store map[string][]byte
-	mu    sync.RWMutex
-	token string
+	store           map[string][]byte
+	mu              sync.RWMutex
+	token           string
+	maxArtifactSize int64
 }
 
-func NewCacheServer(token string) *CacheServer {
+func NewCacheServer(token string, maxArtifactSize int64) *CacheServer {
 	return &CacheServer{
-		store: make(map[string][]byte),
-		token: token,
+		store:           make(map[string][]byte),
+		token:           token,
+		maxArtifactSize: maxArtifactSize,
 	}
 }
 
@@ -35,9 +37,12 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Limit request body size to prevent DoS attacks
+	r.Body = http.MaxBytesReader(w, r.Body, cs.maxArtifactSize)
+
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		http.Error(w, "Artifact size exceeds maximum allowed size", http.StatusRequestEntityTooLarge)
 		return
 	}
 	defer r.Body.Close()

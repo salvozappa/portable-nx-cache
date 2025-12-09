@@ -12,7 +12,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	server := NewCacheServer(config.Token)
+	server := NewCacheServer(config.Token, config.MaxArtifactSize)
 
 	http.HandleFunc("PUT /v1/cache/", server.authMiddleware(server.handlePut))
 	http.HandleFunc("GET /v1/cache/", server.authMiddleware(server.handleGet))
