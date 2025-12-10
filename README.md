@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./.github/assets/logo.png" alt="Portable Nx Cache Logo" />
+</p>
+
 # Portable Nx Cache
 
 A remote cache server implementation for Nx build system with lazy loading and LRU in-memory caching.
