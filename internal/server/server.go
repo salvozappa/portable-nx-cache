@@ -16,6 +16,7 @@ type CacheServer struct {
 	cacheDir        string
 	token           string
 	maxArtifactSize int64
+	ready           bool
 }
 
 func NewCacheServer(token string, maxArtifactSize int64, cacheDir string, maxMemory int64) *CacheServer {
@@ -30,9 +31,11 @@ func NewCacheServer(token string, maxArtifactSize int64, cacheDir string, maxMem
 func (cs *CacheServer) InitCache() error {
 	keys, err := cache.ListCacheKeys(cs.cacheDir)
 	if err != nil {
+		cs.ready = false
 		return fmt.Errorf("failed to list cache keys: %w", err)
 	}
 	log.Printf("Found %d artifacts on disk", len(keys))
+	cs.ready = true
 	return nil
 }
 
@@ -112,6 +115,14 @@ func (cs *CacheServer) HandleGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
+}
+
+func (cs *CacheServer) HandleReady(w http.ResponseWriter, r *http.Request) {
+	if !cs.ready {
+		http.Error(w, "Service not ready", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func extractHash(path string) string {

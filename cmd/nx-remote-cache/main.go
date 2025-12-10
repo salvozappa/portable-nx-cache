@@ -34,6 +34,7 @@ func main() {
 
 	http.HandleFunc("PUT /v1/cache/", srv.AuthMiddleware(srv.HandlePut))
 	http.HandleFunc("GET /v1/cache/", srv.AuthMiddleware(srv.HandleGet))
+	http.HandleFunc("GET /ready", srv.HandleReady)
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	httpServer := &http.Server{

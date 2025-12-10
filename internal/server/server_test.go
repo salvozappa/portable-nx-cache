@@ -358,3 +358,87 @@ func TestServer_LazyLoading(t *testing.T) {
 		t.Error("Artifact should be in LRU cache after lazy load")
 	}
 }
+
+func TestHandleReady_Success(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
+
+	// Initialize cache to set ready state
+	err := server.InitCache()
+	if err != nil {
+		t.Fatalf("InitCache failed: %v", err)
+	}
+
+	req := httptest.NewRequest("GET", "/ready", nil)
+	w := httptest.NewRecorder()
+
+	server.HandleReady(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("Expected status %d, got %d", 200, w.Code)
+	}
+
+	if w.Body.Len() != 0 {
+		t.Errorf("Expected empty body, got %s", w.Body.String())
+	}
+}
+
+func TestHandleReady_NoAuthRequired(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
+
+	// Initialize cache to set ready state
+	err := server.InitCache()
+	if err != nil {
+		t.Fatalf("InitCache failed: %v", err)
+	}
+
+	// Test without Authorization header to ensure it's not required
+	req := httptest.NewRequest("GET", "/ready", nil)
+	w := httptest.NewRecorder()
+
+	server.HandleReady(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("Expected status %d even without auth, got %d", 200, w.Code)
+	}
+}
+
+func TestHandleReady_NotReady(t *testing.T) {
+	cacheDir := "/nonexistent/invalid/path"
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
+
+	// Attempt to initialize cache with invalid directory (should fail)
+	err := server.InitCache()
+	if err == nil {
+		t.Fatal("Expected InitCache to fail with invalid directory")
+	}
+
+	req := httptest.NewRequest("GET", "/ready", nil)
+	w := httptest.NewRecorder()
+
+	server.HandleReady(w, req)
+
+	if w.Code != 503 {
+		t.Errorf("Expected status %d (Service Unavailable), got %d", 503, w.Code)
+	}
+
+	if !bytes.Contains(w.Body.Bytes(), []byte("Service not ready")) {
+		t.Errorf("Expected error message 'Service not ready', got %s", w.Body.String())
+	}
+}
+
+func TestHandleReady_BeforeInit(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
+
+	// Don't call InitCache - server should not be ready
+	req := httptest.NewRequest("GET", "/ready", nil)
+	w := httptest.NewRecorder()
+
+	server.HandleReady(w, req)
+
+	if w.Code != 503 {
+		t.Errorf("Expected status %d (Service Unavailable) before init, got %d", 503, w.Code)
+	}
+}
