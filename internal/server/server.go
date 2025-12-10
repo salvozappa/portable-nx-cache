@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"fmt"
@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/salvozappa/portable-nx-cache/internal/cache"
 )
 
 type CacheServer struct {
-	lruCache        *LRUCache
+	lruCache        *cache.LRUCache
 	cacheDir        string
 	token           string
 	maxArtifactSize int64
@@ -18,7 +20,7 @@ type CacheServer struct {
 
 func NewCacheServer(token string, maxArtifactSize int64, cacheDir string, maxMemory int64) *CacheServer {
 	return &CacheServer{
-		lruCache:        NewLRUCache(maxMemory),
+		lruCache:        cache.NewLRUCache(maxMemory),
 		cacheDir:        cacheDir,
 		token:           token,
 		maxArtifactSize: maxArtifactSize,
@@ -26,7 +28,7 @@ func NewCacheServer(token string, maxArtifactSize int64, cacheDir string, maxMem
 }
 
 func (cs *CacheServer) InitCache() error {
-	keys, err := ListCacheKeys(cs.cacheDir)
+	keys, err := cache.ListCacheKeys(cs.cacheDir)
 	if err != nil {
 		return fmt.Errorf("failed to list cache keys: %w", err)
 	}
@@ -34,7 +36,7 @@ func (cs *CacheServer) InitCache() error {
 	return nil
 }
 
-func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
+func (cs *CacheServer) HandlePut(w http.ResponseWriter, r *http.Request) {
 	hash := extractHash(r.URL.Path)
 	if hash == "" {
 		http.Error(w, "Invalid hash in URL", http.StatusBadRequest)
@@ -45,7 +47,7 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 	_, existsInCache := cs.lruCache.Get(hash)
 	if !existsInCache {
 		// Also check disk
-		_, err := LoadArtifact(cs.cacheDir, hash)
+		_, err := cache.LoadArtifact(cs.cacheDir, hash)
 		existsInCache = (err == nil)
 	}
 
@@ -65,7 +67,7 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	// Write to disk (write-through)
-	if err := SaveArtifact(cs.cacheDir, hash, data); err != nil {
+	if err := cache.SaveArtifact(cs.cacheDir, hash, data); err != nil {
 		log.Printf("Error saving artifact %s: %v", hash, err)
 		http.Error(w, "Failed to save artifact", http.StatusInternalServerError)
 		return
@@ -77,7 +79,7 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (cs *CacheServer) handleGet(w http.ResponseWriter, r *http.Request) {
+func (cs *CacheServer) HandleGet(w http.ResponseWriter, r *http.Request) {
 	hash := extractHash(r.URL.Path)
 	if hash == "" {
 		http.Error(w, "Invalid hash in URL", http.StatusBadRequest)
@@ -93,7 +95,7 @@ func (cs *CacheServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Cache miss - load from disk
-	data, err := LoadArtifact(cs.cacheDir, hash)
+	data, err := cache.LoadArtifact(cs.cacheDir, hash)
 	if err != nil {
 		if os.IsNotExist(err) {
 			http.Error(w, "The record was not found", http.StatusNotFound)

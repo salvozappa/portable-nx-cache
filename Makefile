@@ -15,11 +15,11 @@ setup:
 	@echo "Setup complete! You're ready to develop."
 
 test:
-	@go test -v
+	@go test -v ./...
 
 build:
 	@mkdir -p bin
-	@go build -o bin/nx-cache-server
+	@go build -o bin/nx-cache-server ./cmd/nx-remote-cache
 
 run:
 	@./bin/nx-cache-server

@@ -9,31 +9,34 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/salvozappa/portable-nx-cache/internal/config"
+	"github.com/salvozappa/portable-nx-cache/internal/server"
 )
 
 func main() {
-	config, err := LoadConfig()
+	cfg, err := config.LoadConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	server := NewCacheServer(
-		config.Token,
-		config.MaxArtifactSize,
-		config.CacheDir,
-		config.MaxMemory,
+	srv := server.NewCacheServer(
+		cfg.Token,
+		cfg.MaxArtifactSize,
+		cfg.CacheDir,
+		cfg.MaxMemory,
 	)
 
 	// Initialize cache (list disk artifacts)
-	if err := server.InitCache(); err != nil {
+	if err := srv.InitCache(); err != nil {
 		log.Printf("Warning: failed to initialize cache: %v", err)
 	}
 
-	http.HandleFunc("PUT /v1/cache/", server.authMiddleware(server.handlePut))
-	http.HandleFunc("GET /v1/cache/", server.authMiddleware(server.handleGet))
+	http.HandleFunc("PUT /v1/cache/", srv.AuthMiddleware(srv.HandlePut))
+	http.HandleFunc("GET /v1/cache/", srv.AuthMiddleware(srv.HandleGet))
 
-	addr := fmt.Sprintf(":%s", config.Port)
-	srv := &http.Server{
+	addr := fmt.Sprintf(":%s", cfg.Port)
+	httpServer := &http.Server{
 		Addr:    addr,
 		Handler: http.DefaultServeMux,
 	}
@@ -41,10 +44,10 @@ func main() {
 	// Start server in goroutine
 	go func() {
 		log.Printf("Starting Portable Nx Cache server on %s", addr)
-		log.Printf("Cache directory: %s", config.CacheDir)
-		log.Printf("Max memory: %d MB", config.MaxMemory/(1024*1024))
+		log.Printf("Cache directory: %s", cfg.CacheDir)
+		log.Printf("Max memory: %d MB", cfg.MaxMemory/(1024*1024))
 
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server error: %v", err)
 		}
 	}()
@@ -60,7 +63,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	if err := srv.Shutdown(ctx); err != nil {
+	if err := httpServer.Shutdown(ctx); err != nil {
 		log.Printf("Server shutdown error: %v", err)
 	}
 

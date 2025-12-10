@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 
 func TestAuthMiddleware_MissingToken(t *testing.T) {
 	server := NewCacheServer("test-token", 50*1024*1024, t.TempDir(), 100*1024*1024)
-	handler := server.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	handler := server.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -29,7 +29,7 @@ func TestAuthMiddleware_MissingToken(t *testing.T) {
 
 func TestAuthMiddleware_InvalidTokenFormat(t *testing.T) {
 	server := NewCacheServer("test-token", 50*1024*1024, t.TempDir(), 100*1024*1024)
-	handler := server.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	handler := server.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -46,7 +46,7 @@ func TestAuthMiddleware_InvalidTokenFormat(t *testing.T) {
 
 func TestAuthMiddleware_WrongToken(t *testing.T) {
 	server := NewCacheServer("test-token", 50*1024*1024, t.TempDir(), 100*1024*1024)
-	handler := server.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	handler := server.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -64,7 +64,7 @@ func TestAuthMiddleware_WrongToken(t *testing.T) {
 func TestAuthMiddleware_ValidToken(t *testing.T) {
 	server := NewCacheServer("test-token", 50*1024*1024, t.TempDir(), 100*1024*1024)
 	handlerCalled := false
-	handler := server.authMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	handler := server.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		handlerCalled = true
 		w.WriteHeader(http.StatusOK)
 	})

@@ -1,11 +1,11 @@
-package main
+package server
 
 import (
 	"net/http"
 	"strings"
 )
 
-func (cs *CacheServer) authMiddleware(next http.HandlerFunc) http.HandlerFunc {
+func (cs *CacheServer) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
