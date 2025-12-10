@@ -10,13 +10,10 @@ echo "Running pre-commit checks..."
 echo "1. Running go mod tidy..."
 go mod tidy
 
-# Check which dependency files were modified and stage only those that exist
+# Check if go.mod was modified and stage it if it exists
 MODIFIED_DEPS=""
 if [ -f "go.mod" ] && ! git diff --exit-code go.mod > /dev/null 2>&1; then
     MODIFIED_DEPS="go.mod"
-fi
-if [ -f "go.sum" ] && ! git diff --exit-code go.sum > /dev/null 2>&1; then
-    MODIFIED_DEPS="$MODIFIED_DEPS go.sum"
 fi
 
 if [ -n "$MODIFIED_DEPS" ]; then

@@ -8,10 +8,6 @@ setup:
 	@chmod +x .git/hooks/pre-commit
 	@echo "✓ Git hooks installed"
 	@echo ""
-	@echo "Running go mod download..."
-	@go mod download
-	@echo "✓ Dependencies downloaded"
-	@echo ""
 	@echo "Setup complete! You're ready to develop."
 
 test:
