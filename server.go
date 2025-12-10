@@ -1,25 +1,37 @@
 package main
 
 import (
+	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"os"
 	"strings"
-	"sync"
 )
 
 type CacheServer struct {
-	store           map[string][]byte
-	mu              sync.RWMutex
+	lruCache        *LRUCache
+	cacheDir        string
 	token           string
 	maxArtifactSize int64
 }
 
-func NewCacheServer(token string, maxArtifactSize int64) *CacheServer {
+func NewCacheServer(token string, maxArtifactSize int64, cacheDir string, maxMemory int64) *CacheServer {
 	return &CacheServer{
-		store:           make(map[string][]byte),
+		lruCache:        NewLRUCache(maxMemory),
+		cacheDir:        cacheDir,
 		token:           token,
 		maxArtifactSize: maxArtifactSize,
 	}
+}
+
+func (cs *CacheServer) InitCache() error {
+	keys, err := ListCacheKeys(cs.cacheDir)
+	if err != nil {
+		return fmt.Errorf("failed to list cache keys: %w", err)
+	}
+	log.Printf("Found %d artifacts on disk", len(keys))
+	return nil
 }
 
 func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
@@ -29,10 +41,15 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
+	// Check if already exists (read from disk OR LRU cache)
+	_, existsInCache := cs.lruCache.Get(hash)
+	if !existsInCache {
+		// Also check disk
+		_, err := LoadArtifact(cs.cacheDir, hash)
+		existsInCache = (err == nil)
+	}
 
-	if _, exists := cs.store[hash]; exists {
+	if existsInCache {
 		http.Error(w, "Cannot override an existing record", http.StatusConflict)
 		return
 	}
@@ -47,7 +64,16 @@ func (cs *CacheServer) handlePut(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
-	cs.store[hash] = data
+	// Write to disk (write-through)
+	if err := SaveArtifact(cs.cacheDir, hash, data); err != nil {
+		log.Printf("Error saving artifact %s: %v", hash, err)
+		http.Error(w, "Failed to save artifact", http.StatusInternalServerError)
+		return
+	}
+
+	// Add to LRU cache
+	cs.lruCache.Put(hash, data)
+
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -58,14 +84,28 @@ func (cs *CacheServer) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cs.mu.RLock()
-	data, exists := cs.store[hash]
-	cs.mu.RUnlock()
-
-	if !exists {
-		http.Error(w, "The record was not found", http.StatusNotFound)
+	// Try LRU cache first (fast path)
+	if data, ok := cs.lruCache.Get(hash); ok {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		w.Write(data)
 		return
 	}
+
+	// Cache miss - load from disk
+	data, err := LoadArtifact(cs.cacheDir, hash)
+	if err != nil {
+		if os.IsNotExist(err) {
+			http.Error(w, "The record was not found", http.StatusNotFound)
+		} else {
+			log.Printf("Error loading artifact %s: %v", hash, err)
+			http.Error(w, "Error reading cache", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	// Add to LRU cache for future requests
+	cs.lruCache.Put(hash, data)
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)

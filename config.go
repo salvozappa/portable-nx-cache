@@ -11,6 +11,8 @@ type Config struct {
 	Token           string
 	Port            string
 	MaxArtifactSize int64
+	CacheDir        string
+	MaxMemory       int64
 }
 
 func LoadConfig() (*Config, error) {
@@ -33,10 +35,26 @@ func LoadConfig() (*Config, error) {
 		maxSize = parsed
 	}
 
+	cacheDir := os.Getenv("PORTABLE_NX_CACHE_DIR")
+	if cacheDir == "" {
+		cacheDir = "./.portable-nx-cache"
+	}
+
+	maxMemory := int64(500 * 1024 * 1024) // Default: 500MB
+	if maxMemoryStr := os.Getenv("PORTABLE_NX_CACHE_MAX_MEMORY"); maxMemoryStr != "" {
+		parsed, err := parseSize(maxMemoryStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid PORTABLE_NX_CACHE_MAX_MEMORY: %v", err)
+		}
+		maxMemory = parsed
+	}
+
 	return &Config{
 		Token:           token,
 		Port:            port,
 		MaxArtifactSize: maxSize,
+		CacheDir:        cacheDir,
+		MaxMemory:       maxMemory,
 	}, nil
 }
 

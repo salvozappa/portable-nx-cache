@@ -9,14 +9,20 @@ import (
 func TestNewCacheServer(t *testing.T) {
 	token := "test-token"
 	maxSize := int64(50 * 1024 * 1024)
-	server := NewCacheServer(token, maxSize)
+	cacheDir := t.TempDir()
+	maxMemory := int64(100 * 1024 * 1024)
+	server := NewCacheServer(token, maxSize, cacheDir, maxMemory)
 
 	if server.token != token {
 		t.Errorf("Expected token %s, got %s", token, server.token)
 	}
 
-	if server.store == nil {
-		t.Error("Expected store to be initialized")
+	if server.lruCache == nil {
+		t.Error("Expected lruCache to be initialized")
+	}
+
+	if server.cacheDir != cacheDir {
+		t.Errorf("Expected cacheDir %s, got %s", cacheDir, server.cacheDir)
 	}
 
 	if server.maxArtifactSize != maxSize {
@@ -25,7 +31,8 @@ func TestNewCacheServer(t *testing.T) {
 }
 
 func TestHandlePut_Success(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 	data := []byte("test cache data")
 
 	req := httptest.NewRequest("PUT", "/v1/cache/1234567890123456789", bytes.NewReader(data))
@@ -38,17 +45,28 @@ func TestHandlePut_Success(t *testing.T) {
 		t.Errorf("Expected status %d, got %d", 200, w.Code)
 	}
 
-	if !bytes.Equal(server.store["1234567890123456789"], data) {
-		t.Errorf("Expected data to be stored")
+	// Verify data is stored (check LRU cache)
+	stored, ok := server.lruCache.Get("1234567890123456789")
+	if !ok || !bytes.Equal(stored, data) {
+		t.Errorf("Expected data to be stored in LRU cache")
+	}
+
+	// Verify data is on disk
+	diskData, err := LoadArtifact(cacheDir, "1234567890123456789")
+	if err != nil || !bytes.Equal(diskData, data) {
+		t.Errorf("Expected data to be stored on disk")
 	}
 }
 
 func TestHandlePut_Conflict(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 	data := []byte("test cache data")
 	hash := "1234567890123456789"
 
-	server.store[hash] = data
+	// Pre-populate cache with existing data
+	server.lruCache.Put(hash, data)
+	SaveArtifact(cacheDir, hash, data)
 
 	req := httptest.NewRequest("PUT", "/v1/cache/"+hash, bytes.NewReader([]byte("new data")))
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -66,7 +84,8 @@ func TestHandlePut_Conflict(t *testing.T) {
 }
 
 func TestHandlePut_InvalidHash(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 	data := []byte("test cache data")
 
 	req := httptest.NewRequest("PUT", "/v1/invalid/path", bytes.NewReader(data))
@@ -82,7 +101,8 @@ func TestHandlePut_InvalidHash(t *testing.T) {
 
 func TestHandlePut_ExceedsMaxSize(t *testing.T) {
 	maxSize := int64(1024) // 1KB limit
-	server := NewCacheServer("test-token", maxSize)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", maxSize, cacheDir, 100*1024*1024)
 
 	// Create data larger than max size (2KB)
 	data := make([]byte, 2048)
@@ -104,18 +124,23 @@ func TestHandlePut_ExceedsMaxSize(t *testing.T) {
 		t.Errorf("Expected error message about size limit, got %s", w.Body.String())
 	}
 
-	// Verify data was not stored
-	if _, exists := server.store["1234567890123456789"]; exists {
-		t.Error("Expected data not to be stored when size limit is exceeded")
+	// Verify data was not stored (check both LRU and disk)
+	if _, exists := server.lruCache.Get("1234567890123456789"); exists {
+		t.Error("Expected data not to be stored in LRU cache when size limit is exceeded")
+	}
+	if _, err := LoadArtifact(cacheDir, "1234567890123456789"); err == nil {
+		t.Error("Expected data not to be stored on disk when size limit is exceeded")
 	}
 }
 
 func TestHandleGet_Success(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 	data := []byte("test cache data")
 	hash := "1234567890123456789"
 
-	server.store[hash] = data
+	// Pre-populate cache with data
+	server.lruCache.Put(hash, data)
 
 	req := httptest.NewRequest("GET", "/v1/cache/"+hash, nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -138,7 +163,8 @@ func TestHandleGet_Success(t *testing.T) {
 }
 
 func TestHandleGet_NotFound(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 
 	req := httptest.NewRequest("GET", "/v1/cache/9999999999999999999", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -156,7 +182,8 @@ func TestHandleGet_NotFound(t *testing.T) {
 }
 
 func TestHandleGet_InvalidHash(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 
 	req := httptest.NewRequest("GET", "/v1/invalid/path", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -192,7 +219,8 @@ func TestExtractHash(t *testing.T) {
 }
 
 func TestConcurrentAccess(t *testing.T) {
-	server := NewCacheServer("test-token", 50*1024*1024)
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
 	numGoroutines := 100
 
 	done := make(chan bool, numGoroutines)
@@ -218,5 +246,107 @@ func TestConcurrentAccess(t *testing.T) {
 
 	for i := 0; i < numGoroutines; i++ {
 		<-done
+	}
+}
+
+func TestServer_LRUCacheHit(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	data := []byte("test cache data")
+	hash := "abc123"
+
+	// PUT artifact
+	req := httptest.NewRequest("PUT", "/v1/cache/"+hash, bytes.NewReader(data))
+	w := httptest.NewRecorder()
+	server.handlePut(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("PUT failed: %d", w.Code)
+	}
+
+	// First GET (should be LRU cache hit)
+	req = httptest.NewRequest("GET", "/v1/cache/"+hash, nil)
+	w = httptest.NewRecorder()
+	server.handleGet(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("Expected status 200, got %d", w.Code)
+	}
+	if !bytes.Equal(w.Body.Bytes(), data) {
+		t.Errorf("Data mismatch on first GET")
+	}
+
+	// Second GET (should also be LRU cache hit)
+	req = httptest.NewRequest("GET", "/v1/cache/"+hash, nil)
+	w = httptest.NewRecorder()
+	server.handleGet(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("Expected status 200, got %d", w.Code)
+	}
+	if !bytes.Equal(w.Body.Bytes(), data) {
+		t.Errorf("Data mismatch on second GET")
+	}
+}
+
+func TestServer_DiskPersistence(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	data := []byte("test cache data")
+	hash := "xyz789"
+
+	// PUT artifact
+	req := httptest.NewRequest("PUT", "/v1/cache/"+hash, bytes.NewReader(data))
+	w := httptest.NewRecorder()
+	server.handlePut(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("PUT failed: %d", w.Code)
+	}
+
+	// Verify artifact is on disk
+	diskData, err := LoadArtifact(cacheDir, hash)
+	if err != nil {
+		t.Fatalf("Failed to load artifact from disk: %v", err)
+	}
+
+	if !bytes.Equal(diskData, data) {
+		t.Errorf("Disk data doesn't match original data")
+	}
+}
+
+func TestServer_LazyLoading(t *testing.T) {
+	cacheDir := t.TempDir()
+	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	data := []byte("test cache data")
+	hash := "def456"
+
+	// Manually create artifact on disk (simulating existing cache)
+	err := SaveArtifact(cacheDir, hash, data)
+	if err != nil {
+		t.Fatalf("Failed to save artifact to disk: %v", err)
+	}
+
+	// Verify it's NOT in LRU cache yet
+	if _, ok := server.lruCache.Get(hash); ok {
+		t.Error("Artifact should not be in LRU cache yet")
+	}
+
+	// GET artifact (should trigger lazy load from disk)
+	req := httptest.NewRequest("GET", "/v1/cache/"+hash, nil)
+	w := httptest.NewRecorder()
+	server.handleGet(w, req)
+
+	if w.Code != 200 {
+		t.Errorf("Expected status 200, got %d", w.Code)
+	}
+
+	if !bytes.Equal(w.Body.Bytes(), data) {
+		t.Errorf("Data mismatch after lazy loading")
+	}
+
+	// Verify it's NOW in LRU cache
+	if _, ok := server.lruCache.Get(hash); !ok {
+		t.Error("Artifact should be in LRU cache after lazy load")
 	}
 }

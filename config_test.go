@@ -141,3 +141,84 @@ func TestParseSize(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfig_DefaultCacheDir(t *testing.T) {
+	os.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+	os.Unsetenv("PORTABLE_NX_CACHE_DIR")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_TOKEN")
+
+	config, err := LoadConfig()
+	if err != nil {
+		t.Errorf("Expected no error, got %v", err)
+	}
+
+	expectedDir := "./.portable-nx-cache"
+	if config.CacheDir != expectedDir {
+		t.Errorf("Expected default cache dir '%s', got '%s'", expectedDir, config.CacheDir)
+	}
+}
+
+func TestLoadConfig_CustomCacheDir(t *testing.T) {
+	os.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+	os.Setenv("PORTABLE_NX_CACHE_DIR", "/tmp/custom-cache")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_TOKEN")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_DIR")
+
+	config, err := LoadConfig()
+	if err != nil {
+		t.Errorf("Expected no error, got %v", err)
+	}
+
+	if config.CacheDir != "/tmp/custom-cache" {
+		t.Errorf("Expected cache dir '/tmp/custom-cache', got '%s'", config.CacheDir)
+	}
+}
+
+func TestLoadConfig_DefaultMaxMemory(t *testing.T) {
+	os.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+	os.Unsetenv("PORTABLE_NX_CACHE_MAX_MEMORY")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_TOKEN")
+
+	config, err := LoadConfig()
+	if err != nil {
+		t.Errorf("Expected no error, got %v", err)
+	}
+
+	expectedMemory := int64(500 * 1024 * 1024) // 500MB
+	if config.MaxMemory != expectedMemory {
+		t.Errorf("Expected default max memory %d, got %d", expectedMemory, config.MaxMemory)
+	}
+}
+
+func TestLoadConfig_CustomMaxMemory(t *testing.T) {
+	os.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+	os.Setenv("PORTABLE_NX_CACHE_MAX_MEMORY", "1GB")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_TOKEN")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_MAX_MEMORY")
+
+	config, err := LoadConfig()
+	if err != nil {
+		t.Errorf("Expected no error, got %v", err)
+	}
+
+	expectedMemory := int64(1024 * 1024 * 1024) // 1GB
+	if config.MaxMemory != expectedMemory {
+		t.Errorf("Expected max memory %d, got %d", expectedMemory, config.MaxMemory)
+	}
+}
+
+func TestLoadConfig_InvalidMaxMemory(t *testing.T) {
+	os.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+	os.Setenv("PORTABLE_NX_CACHE_MAX_MEMORY", "invalid")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_TOKEN")
+	defer os.Unsetenv("PORTABLE_NX_CACHE_MAX_MEMORY")
+
+	config, err := LoadConfig()
+	if err == nil {
+		t.Error("Expected error for invalid max memory, got nil")
+	}
+
+	if config != nil {
+		t.Error("Expected nil config when max memory is invalid")
+	}
+}
