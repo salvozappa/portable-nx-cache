@@ -18,10 +18,11 @@ test:
 	@go test -v
 
 build:
-	@go build -o nx-cache-server
+	@mkdir -p bin
+	@go build -o bin/nx-cache-server
 
 run:
-	@./nx-cache-server
+	@./bin/nx-cache-server
 
 clean:
-	@rm -f nx-cache-server
+	@rm -rf bin
