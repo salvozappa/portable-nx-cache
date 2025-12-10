@@ -4,7 +4,7 @@
 
 # Portable Nx Cache
 
-A remote cache server implementation for Nx build system with lazy loading and LRU in-memory caching.
+A 0-dependencies remote cache server implementation for Nx build system with lazy loading and LRU in-memory caching.
 
 ## Setup
 
@@ -14,7 +14,7 @@ After cloning the repository, run:
 make
 ```
 
-This will install git hooks and download dependencies.
+This will install git hooks.
 
 ## Test
 
