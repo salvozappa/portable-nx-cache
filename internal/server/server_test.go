@@ -8,6 +8,12 @@ import (
 	"github.com/salvozappa/portable-nx-cache/internal/cache"
 )
 
+const (
+	testToken     = "test-token"
+	testMaxSize   = 50 * 1024 * 1024  // 50 MB
+	testMaxMemory = 100 * 1024 * 1024 // 100 MB
+)
+
 func TestNewCacheServer(t *testing.T) {
 	token := "test-token"
 	maxSize := int64(50 * 1024 * 1024)
@@ -34,7 +40,7 @@ func TestNewCacheServer(t *testing.T) {
 
 func TestHandlePut_Success(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 
 	req := httptest.NewRequest("PUT", "/v1/cache/1234567890123456789", bytes.NewReader(data))
@@ -62,7 +68,7 @@ func TestHandlePut_Success(t *testing.T) {
 
 func TestHandlePut_Conflict(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 	hash := "1234567890123456789"
 
@@ -87,7 +93,7 @@ func TestHandlePut_Conflict(t *testing.T) {
 
 func TestHandlePut_InvalidHash(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 
 	req := httptest.NewRequest("PUT", "/v1/invalid/path", bytes.NewReader(data))
@@ -137,7 +143,7 @@ func TestHandlePut_ExceedsMaxSize(t *testing.T) {
 
 func TestHandleGet_Success(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 	hash := "1234567890123456789"
 
@@ -166,7 +172,7 @@ func TestHandleGet_Success(t *testing.T) {
 
 func TestHandleGet_NotFound(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 
 	req := httptest.NewRequest("GET", "/v1/cache/9999999999999999999", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -185,7 +191,7 @@ func TestHandleGet_NotFound(t *testing.T) {
 
 func TestHandleGet_InvalidHash(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 
 	req := httptest.NewRequest("GET", "/v1/invalid/path", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -222,7 +228,7 @@ func TestExtractHash(t *testing.T) {
 
 func TestConcurrentAccess(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	numGoroutines := 100
 
 	done := make(chan bool, numGoroutines)
@@ -253,7 +259,7 @@ func TestConcurrentAccess(t *testing.T) {
 
 func TestServer_LRUCacheHit(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 	hash := "abc123"
 
@@ -293,7 +299,7 @@ func TestServer_LRUCacheHit(t *testing.T) {
 
 func TestServer_DiskPersistence(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 	hash := "xyz789"
 
@@ -319,7 +325,7 @@ func TestServer_DiskPersistence(t *testing.T) {
 
 func TestServer_LazyLoading(t *testing.T) {
 	cacheDir := t.TempDir()
-	server := NewCacheServer("test-token", 50*1024*1024, cacheDir, 100*1024*1024)
+	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
 	hash := "def456"
 
