@@ -41,8 +41,31 @@ make run
 Or run the binary directly:
 
 ```bash
-./nx-cache-server
+./bin/nx-cache-server
 ```
+
+## Using with Nx
+
+Once the cache server is running, configure your Nx workspace to use it by setting the following environment variables:
+
+```bash
+export NX_SELF_HOSTED_REMOTE_CACHE_SERVER=http://localhost:8080
+export NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN=your-secret-token
+```
+
+Then run your Nx commands as usual:
+
+```bash
+npx nx build my-app
+```
+
+Nx will automatically store and retrieve build artifacts from your cache server.
+
+### Nx Environment Variables
+
+- **`NX_SELF_HOSTED_REMOTE_CACHE_SERVER`**: URL of the cache server (e.g., `http://localhost:8080`)
+- **`NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN`**: The same token you configured in `PORTABLE_NX_CACHE_TOKEN`
+- **`NODE_TLS_REJECT_UNAUTHORIZED`**: Set to `0` to disable TLS certificate validation (only for development/testing)
 
 ### Configuration
 
