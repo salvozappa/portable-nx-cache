@@ -1,2 +1,3 @@
 # Build output
 bin/
+node_modules/
