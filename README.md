@@ -16,11 +16,36 @@ make
 
 This will install git hooks.
 
-## Test
+## Development
+
+### Running Tests
 
 ```bash
+# Run all tests
 make test
+
+# Test specific package
+go test -v ./internal/cache
+
+# Test specific function
+go test -v ./internal/server -run TestHandlePut
 ```
+
+### End-to-End Testing
+
+```bash
+./scripts/e2e.sh
+```
+
+This script builds the server, runs Nx builds to verify cache behavior, and automatically cleans up.
+
+### Pre-Commit Hooks
+
+After running `make`, git hooks will automatically run these checks on each commit:
+- `go mod tidy` - Ensures dependencies are clean
+- `gofmt` - Formats all Go files (changes auto-staged)
+- `go vet` - Checks for suspicious constructs (must pass)
+- `go test` - Runs all tests (must pass)
 
 ## Build
 
@@ -94,9 +119,24 @@ The cache server uses a two-tier storage system:
    - Directory structure: `.portable-nx-cache/{hash}`
    - Write-through on PUT: artifacts immediately written to disk
 
-## API Endpoints
+## Project Structure
 
-- `PUT /v1/cache/{hash}` - Upload a cache artifact
-- `GET /v1/cache/{hash}` - Download a cache artifact
+```
+portable-nx-cache/
+├── cmd/
+│   └── nx-remote-cache/     # Application entry point
+├── internal/
+│   ├── cache/               # LRU cache and disk storage
+│   ├── config/              # Environment-based configuration
+│   └── server/              # HTTP server and authentication
+├── e2e/
+│   └── nx-workspace/        # End-to-end test fixtures
+├── scripts/
+│   ├── pre-commit.sh        # Pre-commit git hook
+│   └── e2e.sh              # E2E test script
+└── Makefile                 # Build automation
+```
 
-Both endpoints require Bearer token authentication via the `Authorization` header.
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to contribute to this project.
