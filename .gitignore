@@ -1,4 +1,4 @@
-# Build output
 bin/
 node_modules/
 .vscode/
+.portable-nx-cache
