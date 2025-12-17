@@ -105,6 +105,59 @@ The server is configured via environment variables:
 - **`PORTABLE_NX_CACHE_MAX_ARTIFACT_SIZE`** (optional): Maximum size per artifact (default: `50MB`)
   - Supports size suffixes: `B`, `KB`, `MB`, `GB`
 
+### Using with Nx in GitLab CI
+
+You can run _Portable Nx Cache_ as a local service in your GitLab CI pipeline. This approach persists the cache directory across jobs using GitLab's cache mechanism.
+
+The following is a working example of how to set it up:
+
+```yaml
+#################################################
+# Portable Nx Cache Setup
+#################################################
+
+variables:
+  PORTABLE_NX_CACHE_PORT: "8080"
+  # This token is required by Nx and must match NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN
+  PORTABLE_NX_CACHE_TOKEN: "portable-nx-cache"
+  NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: "portable-nx-cache"
+  NX_SELF_HOSTED_REMOTE_CACHE_SERVER: "http://localhost:$PORTABLE_NX_CACHE_PORT"
+
+
+.portable-nx-cache:
+  before_script:
+    # Assumes the portable-nx-cache binary is already present in your repository
+    # (e.g., committed to ./tools/portable-nx-cache or added via a setup step)
+    - ./tools/portable-nx-cache > portable-nx-cache.log 2>&1 &
+    # Wait for the cache service to be ready before continuing
+    - sh -c "until curl --output /dev/null --silent --head --fail http://localhost:$PORTABLE_NX_CACHE_PORT/ready; do sleep 1; done"
+  artifacts:
+    paths:
+      - portable-nx-cache.log
+  cache:
+    - key: portable-nx-cache
+      paths:
+        - .portable-nx-cache
+
+
+#################################################
+# Example of Nx command using the cache
+#################################################
+
+build:
+  stage: build
+  extends:
+    - .portable-nx-cache
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+  script:
+    # The cache URL and Token are now auto-injected from 'variables', so Nx will
+    # use the Portable Nx Cache server locally
+    - nx affected --base=$BASE_SHA --head=$HEAD_SHA --target=build
+```
+
+Similar setups can be achieved in other CI/CD platforms such as GitHub Actions, Jenkins, etc.
+
 ## Architecture
 
 The cache server uses a two-tier storage system:
