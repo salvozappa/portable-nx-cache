@@ -186,7 +186,8 @@ portable-nx-cache/
 │   └── nx-workspace/        # End-to-end test fixtures
 ├── scripts/
 │   ├── pre-commit.sh        # Pre-commit git hook
-│   └── e2e.sh              # E2E test script
+│   └── e2e.sh               # E2E test script
+├── .portable-nx-cache/      # Cached artifacts (gitignored)
 └── Makefile                 # Build automation
 ```
 
