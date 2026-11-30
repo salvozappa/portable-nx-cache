@@ -357,14 +357,18 @@ func (s *DiskStore) Load(hash string) ([]byte, error) {
 	if !ValidHash(hash) {
 		return nil, ErrInvalidHash
 	}
-	if !s.Exists(hash) {
+	s.mu.Lock()
+	seen, ok := s.entries[hash]
+	s.mu.Unlock()
+	if !ok {
 		return nil, ErrNotFound
 	}
 	data, err := os.ReadFile(filepath.Join(s.dir, hash))
 	if errors.Is(err, fs.ErrNotExist) {
-		// Deleted behind our back: forget it.
+		// Deleted behind our back: forget it, unless the entry was
+		// replaced by a new upload while the file was being read.
 		s.mu.Lock()
-		if e, ok := s.entries[hash]; ok {
+		if e, ok := s.entries[hash]; ok && e == seen {
 			delete(s.entries, hash)
 			s.total -= e.size
 		}

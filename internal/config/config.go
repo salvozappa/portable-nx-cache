@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -20,6 +21,11 @@ type Config struct {
 	LogLevel        slog.Level
 }
 
+// maxAgeDays is the largest accepted PORTABLE_NX_CACHE_MAX_AGE_DAYS, about
+// 100 years.
+const maxAgeDays = 36500
+
+// LoadConfig reads the configuration from the environment.
 func LoadConfig() (*Config, error) {
 	token := os.Getenv("PORTABLE_NX_CACHE_TOKEN")
 	if token == "" {
@@ -57,7 +63,8 @@ func LoadConfig() (*Config, error) {
 	maxAge := 7 * 24 * time.Hour // Default: 7 days
 	if maxAgeStr := os.Getenv("PORTABLE_NX_CACHE_MAX_AGE_DAYS"); maxAgeStr != "" {
 		days, err := strconv.Atoi(strings.TrimSpace(maxAgeStr))
-		if err != nil || days <= 0 {
+		// The upper bound keeps the duration from overflowing.
+		if err != nil || days <= 0 || days > maxAgeDays {
 			return nil, fmt.Errorf("invalid PORTABLE_NX_CACHE_MAX_AGE_DAYS: %q is not a positive whole number of days", maxAgeStr)
 		}
 		maxAge = time.Duration(days) * 24 * time.Hour
@@ -138,6 +145,9 @@ func parseSize(s string) (int64, error) {
 
 	if value <= 0 {
 		return 0, fmt.Errorf("size must be positive")
+	}
+	if value > math.MaxInt64/multiplier {
+		return 0, fmt.Errorf("size is too large")
 	}
 
 	return value * multiplier, nil

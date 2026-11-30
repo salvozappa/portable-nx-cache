@@ -126,6 +126,8 @@ func TestParseSize(t *testing.T) {
 		{"invalid", 0, true},
 		{"-10MB", 0, true},
 		{"0MB", 0, true},
+		{"8589934592GB", 0, true},
+		{"8589934591GB", 8589934591 * 1024 * 1024 * 1024, false},
 	}
 
 	for _, tt := range tests {
@@ -242,6 +244,9 @@ func TestLoadConfig_Eviction(t *testing.T) {
 		{name: "age negative", maxAge: "-1", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
 		{name: "age not a number", maxAge: "abc", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
 		{name: "age fractional", maxAge: "1.5", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "age overflow", maxAge: "213504", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "age maximum", maxAge: "36500", wantAge: 36500 * 24 * time.Hour, wantDisk: 500 * 1024 * 1024},
+		{name: "disk overflow", maxDisk: "17179869185GB", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
 		{name: "disk zero", maxDisk: "0", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
 		{name: "disk negative", maxDisk: "-1", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
 		{name: "disk not a number", maxDisk: "abc", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},

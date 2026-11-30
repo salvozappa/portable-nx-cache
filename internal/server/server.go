@@ -163,8 +163,18 @@ func (cs *CacheServer) HandlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cs.logger.Debug("artifact written", "hash", hash, "bytes", len(data))
+	// Also drop the artifacts whose file couldn't be deleted: they have
+	// left the index, so they shouldn't be served either.
+	//
+	// If another upload's Save evicted this artifact between our Save and
+	// the Put below, the Put puts it back into memory. Like the GET race
+	// described at DiskStore.deleteFiles, that copy is correct and only
+	// lives until the LRU evicts it.
 	for _, h := range res.Evicted {
 		cs.lruCache.Remove(h)
+	}
+	for _, f := range res.DeleteFailures {
+		cs.lruCache.Remove(f.Hash)
 	}
 	cs.logDeleteFailures(res)
 	if res.SizeDeleted > 0 {
