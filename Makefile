@@ -1,5 +1,7 @@
 .PHONY: setup test build run clean e2e
 
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
 # Default target - run setup
 setup:
 	@echo "Setting up git hooks..."
@@ -15,10 +17,10 @@ test:
 
 build:
 	@mkdir -p bin
-	@go build -o bin/nx-cache-server ./cmd/nx-remote-cache
+	@CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/portable-nx-cache ./cmd/nx-remote-cache
 
 run:
-	@./bin/nx-cache-server
+	@./bin/portable-nx-cache
 
 e2e:
 	@./scripts/e2e.sh

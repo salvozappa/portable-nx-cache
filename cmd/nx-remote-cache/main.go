@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,7 +17,17 @@ import (
 	"github.com/salvozappa/portable-nx-cache/internal/server"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		// The logger depends on the configuration, so it doesn't exist yet.
@@ -28,6 +39,7 @@ func main() {
 	slog.SetDefault(logger)
 
 	logger.Info("server starting",
+		"version", version,
 		"port", cfg.Port,
 		"cache_dir", cfg.CacheDir,
 		"max_memory_bytes", cfg.MaxMemory,

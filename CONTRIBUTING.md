@@ -68,12 +68,26 @@ Fixes #42
 ### Pull Request Process
 
 1. Ensure all tests pass (see [README](README.md#development))
-2. Update documentation if needed
+2. Update documentation if needed, and add an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
 3. Create a pull request with a clear description:
    - What problem does this solve?
    - How does it solve it?
    - Any breaking changes?
    - Testing performed
+
+## Releasing
+
+Releases are built and published by `.github/workflows/release.yml` when a version tag is pushed.
+
+1. In `CHANGELOG.md`, move the `[Unreleased]` entries to a new `## [X.Y.Z] - YYYY-MM-DD` section, and merge that change.
+2. Tag the merge commit and push the tag:
+   ```bash
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+3. Check the release page: one binary per platform, `SHA256SUMS`, and the notes from the changelog.
+
+The workflow fails if `CHANGELOG.md` has no section for the version. A tag with a suffix, such as `v0.1.0-rc.1`, is published as a pre-release and needs a matching `## [0.1.0-rc.1]` section.
 
 ## Getting Help
 

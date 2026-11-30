@@ -123,11 +123,11 @@ jobs:
         run: make build
 
       - name: Verify binary exists
-        run: test -f bin/nx-cache-server
+        run: test -f bin/portable-nx-cache && bin/portable-nx-cache -version
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nx-cache-server
-          path: bin/nx-cache-server
+          name: portable-nx-cache
+          path: bin/portable-nx-cache
           retention-days: 7
