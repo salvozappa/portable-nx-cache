@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-30
+
 ### Added
 
 - Cache eviction: at startup, delete artifacts uploaded more than `PORTABLE_NX_CACHE_MAX_AGE_DAYS` days ago
@@ -55,3 +57,6 @@ All notable changes to this project are documented in this file. The format is b
   keep the version up to date with Renovate.
 - The end-to-end fixture workspace uses Nx 22.7.12 (was 22.2.6). CI runs the unit tests on Linux, macOS
   and Windows.
+
+[Unreleased]: https://github.com/salvozappa/portable-nx-cache/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/salvozappa/portable-nx-cache/releases/tag/v0.1.0
