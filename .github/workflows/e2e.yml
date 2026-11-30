@@ -17,12 +17,12 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25.x'
+          go-version-file: go.mod
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '24.x'
 
       - name: Cache Go modules
         uses: actions/cache@v4
@@ -43,7 +43,17 @@ jobs:
             ${{ runner.os }}-node-
 
       - name: Install E2E workspace dependencies
-        run: cd e2e/nx-workspace && npm ci
+        run: npm ci --prefix e2e/nx-workspace
 
       - name: Run E2E tests
         run: ./scripts/e2e.sh
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+
+      - name: Upload server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-server-logs
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: ignore

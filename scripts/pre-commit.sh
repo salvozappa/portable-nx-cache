@@ -46,7 +46,7 @@ fi
 
 # --- 3. Run go vet ---
 echo "3. Running go vet..."
-if ! go vet ./...; then
+if ! go vet ./... || ! go vet -tags e2e ./...; then
     echo "Error: go vet found issues"
     exit 1
 fi

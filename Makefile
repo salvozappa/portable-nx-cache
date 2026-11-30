@@ -1,4 +1,4 @@
-.PHONY: setup test build run clean
+.PHONY: setup test build run clean e2e
 
 # Default target - run setup
 setup:
@@ -19,6 +19,9 @@ build:
 
 run:
 	@./bin/nx-cache-server
+
+e2e:
+	@./scripts/e2e.sh
 
 clean:
 	@rm -rf bin
