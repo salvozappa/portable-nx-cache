@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/salvozappa/portable-nx-cache/internal/cache"
 )
@@ -19,6 +20,8 @@ type Options struct {
 	MaxArtifactSize int64
 	CacheDir        string
 	MaxMemory       int64
+	MaxAge          time.Duration // artifacts older than this are deleted at startup; 0 disables
+	MaxDiskSize     int64         // cap on the total size of artifacts on disk; 0 disables
 }
 
 // CacheServer implements the Nx self-hosted remote cache API.
@@ -37,13 +40,15 @@ type CacheServer struct {
 func NewCacheServer(opts Options) *CacheServer {
 	return &CacheServer{
 		lruCache:        cache.NewLRUCache(opts.MaxMemory),
+		storeOptions:    cache.StoreOptions{MaxAge: opts.MaxAge, MaxSize: opts.MaxDiskSize},
 		cacheDir:        opts.CacheDir,
 		token:           opts.Token,
 		maxArtifactSize: opts.MaxArtifactSize,
 	}
 }
 
-// InitCache opens the cache directory and marks the server ready.
+// InitCache opens the cache directory, runs the startup eviction and marks
+// the server ready.
 func (cs *CacheServer) InitCache() error {
 	store, stats, err := cache.OpenDiskStore(cs.cacheDir, cs.storeOptions)
 	if err != nil {
@@ -52,6 +57,10 @@ func (cs *CacheServer) InitCache() error {
 	}
 	log.Printf("Found %d artifacts on disk (%d bytes); removed %d temporary files",
 		stats.Entries, stats.Bytes, stats.TempFilesRemoved)
+	// The LRU is empty at startup, so there is nothing to remove from it.
+	res := store.EvictOnStartup()
+	log.Printf("Startup eviction: age_deleted=%d size_deleted=%d bytes_before=%d bytes_after=%d",
+		res.AgeDeleted, res.SizeDeleted, res.BytesBefore, res.BytesAfter)
 	cs.store = store
 	cs.ready.Store(true)
 	return nil
@@ -103,13 +112,13 @@ func (cs *CacheServer) HandlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	evicted, err := cs.store.Save(hash, data)
+	res, err := cs.store.Save(hash, data)
 	if err != nil {
 		log.Printf("Error saving artifact %s: %v", hash, err)
 		http.Error(w, "Failed to save artifact", http.StatusInternalServerError)
 		return
 	}
-	for _, h := range evicted {
+	for _, h := range res.Evicted {
 		cs.lruCache.Remove(h)
 	}
 	cs.lruCache.Put(hash, data)

@@ -25,6 +25,8 @@ func main() {
 		MaxArtifactSize: cfg.MaxArtifactSize,
 		CacheDir:        cfg.CacheDir,
 		MaxMemory:       cfg.MaxMemory,
+		MaxAge:          cfg.MaxAge,
+		MaxDiskSize:     cfg.MaxDiskSize,
 	})
 
 	// Initialize cache (list disk artifacts)

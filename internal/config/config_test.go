@@ -2,7 +2,9 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfig_Success(t *testing.T) {
@@ -220,5 +222,57 @@ func TestLoadConfig_InvalidMaxMemory(t *testing.T) {
 
 	if config != nil {
 		t.Error("Expected nil config when max memory is invalid")
+	}
+}
+
+func TestLoadConfig_Eviction(t *testing.T) {
+	tests := []struct {
+		name        string
+		maxAge      string
+		maxDisk     string
+		maxArtifact string
+		wantAge     time.Duration
+		wantDisk    int64
+		wantErr     string // substring; empty means no error
+	}{
+		{name: "defaults", wantAge: 7 * 24 * time.Hour, wantDisk: 500 * 1024 * 1024},
+		{name: "custom", maxAge: "3", maxDisk: "2GB", wantAge: 3 * 24 * time.Hour, wantDisk: 2 * 1024 * 1024 * 1024},
+		{name: "age zero", maxAge: "0", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "age negative", maxAge: "-1", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "age not a number", maxAge: "abc", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "age fractional", maxAge: "1.5", wantErr: "PORTABLE_NX_CACHE_MAX_AGE_DAYS"},
+		{name: "disk zero", maxDisk: "0", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
+		{name: "disk negative", maxDisk: "-1", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
+		{name: "disk not a number", maxDisk: "abc", wantErr: "PORTABLE_NX_CACHE_MAX_DISK_SIZE"},
+		{name: "disk smaller than artifact", maxDisk: "10MB", maxArtifact: "20MB", wantErr: "PORTABLE_NX_CACHE_MAX_ARTIFACT_SIZE"},
+		{name: "disk equal to artifact", maxDisk: "20MB", maxArtifact: "20MB", wantAge: 7 * 24 * time.Hour, wantDisk: 20 * 1024 * 1024},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+			t.Setenv("PORTABLE_NX_CACHE_MAX_AGE_DAYS", tt.maxAge)
+			t.Setenv("PORTABLE_NX_CACHE_MAX_DISK_SIZE", tt.maxDisk)
+			t.Setenv("PORTABLE_NX_CACHE_MAX_ARTIFACT_SIZE", tt.maxArtifact)
+
+			cfg, err := LoadConfig()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want one mentioning %s", err, tt.wantErr)
+				}
+				if tt.name == "disk smaller than artifact" && !strings.Contains(err.Error(), "PORTABLE_NX_CACHE_MAX_DISK_SIZE") {
+					t.Errorf("error %q doesn't name PORTABLE_NX_CACHE_MAX_DISK_SIZE", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.MaxAge != tt.wantAge {
+				t.Errorf("MaxAge = %v, want %v", cfg.MaxAge, tt.wantAge)
+			}
+			if cfg.MaxDiskSize != tt.wantDisk {
+				t.Errorf("MaxDiskSize = %d, want %d", cfg.MaxDiskSize, tt.wantDisk)
+			}
+		})
 	}
 }

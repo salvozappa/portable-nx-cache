@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // openTestStore opens a store in dir, failing the test on error.
@@ -23,18 +24,18 @@ func openTestStore(t *testing.T, dir string, opts StoreOptions) (*DiskStore, Ope
 }
 
 // mustSave reserves hash and saves data, failing the test on error.
-func mustSave(t *testing.T, s *DiskStore, hash string, data []byte) []string {
+func mustSave(t *testing.T, s *DiskStore, hash string, data []byte) EvictionResult {
 	t.Helper()
 	release, err := s.Reserve(hash)
 	if err != nil {
 		t.Fatalf("Reserve(%s): %v", hash, err)
 	}
 	defer release()
-	evicted, err := s.Save(hash, data)
+	res, err := s.Save(hash, data)
 	if err != nil {
 		t.Fatalf("Save(%s): %v", hash, err)
 	}
-	return evicted
+	return res
 }
 
 // writeFile creates a file in dir, failing the test on error.
@@ -270,5 +271,188 @@ func TestOpenDiskStore_PathIsFile(t *testing.T) {
 	writeFile(t, filepath.Dir(path), "file", []byte("x"))
 	if _, _, err := OpenDiskStore(path, StoreOptions{}); err == nil {
 		t.Error("expected an error when the cache path is a regular file")
+	}
+}
+
+const mib = 1024 * 1024
+
+// writeAged creates an artifact file of size bytes with modification time
+// mtime.
+func writeAged(t *testing.T, dir, hash string, size int, mtime time.Time) {
+	t.Helper()
+	writeFile(t, dir, hash, bytes.Repeat([]byte{'x'}, size))
+	if err := os.Chtimes(filepath.Join(dir, hash), mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fileExists reports whether dir/name exists.
+func fileExists(t *testing.T, dir, name string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+func TestEvictOnStartup_Age(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	old := []string{"0dd00001", "0dd00002", "0dd00003"}
+	young := []string{"1e000001", "1e000002"}
+	for _, h := range old {
+		writeAged(t, dir, h, 1024, now.Add(-8*24*time.Hour))
+	}
+	for _, h := range young {
+		writeAged(t, dir, h, 1024, now.Add(-24*time.Hour))
+	}
+
+	s, _ := openTestStore(t, dir, StoreOptions{MaxAge: 7 * 24 * time.Hour, MaxSize: 100 * mib})
+	s.now = func() time.Time { return now }
+	res := s.EvictOnStartup()
+
+	if res.AgeDeleted != 3 || res.SizeDeleted != 0 {
+		t.Errorf("AgeDeleted, SizeDeleted = %d, %d; want 3, 0", res.AgeDeleted, res.SizeDeleted)
+	}
+	if res.EntriesBefore != 5 || res.EntriesAfter != 2 || res.BytesBefore != 5*1024 || res.BytesAfter != 2*1024 {
+		t.Errorf("before/after = %d/%d entries, %d/%d bytes", res.EntriesBefore, res.EntriesAfter, res.BytesBefore, res.BytesAfter)
+	}
+	if !slices.Equal(res.Evicted, old) {
+		t.Errorf("Evicted = %v, want %v", res.Evicted, old)
+	}
+	for _, h := range old {
+		if fileExists(t, dir, h) || s.Exists(h) {
+			t.Errorf("%s was not evicted", h)
+		}
+	}
+	for _, h := range young {
+		if !fileExists(t, dir, h) || !s.Exists(h) {
+			t.Errorf("%s was evicted", h)
+		}
+	}
+}
+
+func TestEvictOnStartup_Size(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	hashes := []string{"aaaa0005", "aaaa0004", "aaaa0003", "aaaa0002", "aaaa0001"}
+	for i, h := range hashes {
+		// aaaa0005 is the oldest, aaaa0001 the newest.
+		writeAged(t, dir, h, mib, now.Add(-time.Duration(5-i)*time.Minute))
+	}
+
+	s, _ := openTestStore(t, dir, StoreOptions{MaxAge: 7 * 24 * time.Hour, MaxSize: 3 * mib})
+	res := s.EvictOnStartup()
+
+	if res.SizeDeleted != 2 || res.AgeDeleted != 0 {
+		t.Errorf("SizeDeleted, AgeDeleted = %d, %d; want 2, 0", res.SizeDeleted, res.AgeDeleted)
+	}
+	if res.BytesAfter != 3*mib {
+		t.Errorf("BytesAfter = %d, want %d", res.BytesAfter, 3*mib)
+	}
+	if want := []string{"aaaa0005", "aaaa0004"}; !slices.Equal(res.Evicted, want) {
+		t.Errorf("Evicted = %v, want %v", res.Evicted, want)
+	}
+	if n, b := s.Stats(); n != 3 || b != 3*mib {
+		t.Errorf("Stats = %d, %d", n, b)
+	}
+}
+
+func TestEvictOnStartup_EqualTimesByHash(t *testing.T) {
+	dir := t.TempDir()
+	mtime := time.Now().Add(-time.Hour)
+	for _, h := range []string{"cccc0000", "aaaa0000", "dddd0000", "bbbb0000"} {
+		writeAged(t, dir, h, mib, mtime)
+	}
+
+	s, _ := openTestStore(t, dir, StoreOptions{MaxSize: 2 * mib})
+	res := s.EvictOnStartup()
+
+	if want := []string{"aaaa0000", "bbbb0000"}; !slices.Equal(res.Evicted, want) {
+		t.Errorf("Evicted = %v, want %v", res.Evicted, want)
+	}
+}
+
+func TestSave_EvictsOverCap(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for i, h := range []string{"aaaa0001", "aaaa0002", "aaaa0003"} {
+		writeAged(t, dir, h, mib, now.Add(-time.Duration(3-i)*time.Minute))
+	}
+	s, _ := openTestStore(t, dir, StoreOptions{MaxSize: 3 * mib})
+
+	res := mustSave(t, s, "aaaa0004", bytes.Repeat([]byte{'y'}, mib))
+
+	if want := []string{"aaaa0001"}; !slices.Equal(res.Evicted, want) {
+		t.Errorf("Evicted = %v, want %v", res.Evicted, want)
+	}
+	if res.SizeDeleted != 1 || res.BytesAfter != 3*mib {
+		t.Errorf("SizeDeleted, BytesAfter = %d, %d", res.SizeDeleted, res.BytesAfter)
+	}
+	if fileExists(t, dir, "aaaa0001") {
+		t.Error("evicted file still on disk")
+	}
+	if !fileExists(t, dir, "aaaa0004") || !s.Exists("aaaa0004") {
+		t.Error("new artifact missing")
+	}
+
+}
+
+func TestSave_BelowCapEvictsNothing(t *testing.T) {
+	s, _ := openTestStore(t, t.TempDir(), StoreOptions{MaxSize: 3 * mib})
+	mustSave(t, s, "aaaa0001", bytes.Repeat([]byte{'x'}, mib))
+	if res := mustSave(t, s, "aaaa0002", bytes.Repeat([]byte{'x'}, mib)); len(res.Evicted) != 0 || res.SizeDeleted != 0 {
+		t.Errorf("Evicted below cap = %v", res.Evicted)
+	}
+}
+
+func TestSave_ArtifactEqualToCapKeepsItself(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for i, h := range []string{"aaaa0001", "aaaa0002", "aaaa0003"} {
+		writeAged(t, dir, h, mib/2, now.Add(-time.Duration(3-i)*time.Minute))
+	}
+	s, _ := openTestStore(t, dir, StoreOptions{MaxSize: 2 * mib})
+
+	res := mustSave(t, s, "bbbb0001", bytes.Repeat([]byte{'z'}, 2*mib))
+
+	if len(res.Evicted) != 3 {
+		t.Errorf("Evicted = %v, want all three older artifacts", res.Evicted)
+	}
+	if n, b := s.Stats(); n != 1 || b != 2*mib || !s.Exists("bbbb0001") {
+		t.Errorf("Stats = %d, %d; want only the new artifact", n, b)
+	}
+}
+
+func TestEviction_DeleteFailure(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for i, h := range []string{"aaaa0001", "aaaa0002", "aaaa0003", "aaaa0004"} {
+		writeAged(t, dir, h, mib, now.Add(-time.Duration(4-i)*time.Minute))
+	}
+	s, _ := openTestStore(t, dir, StoreOptions{MaxSize: 2 * mib})
+	s.remove = func(name string) error {
+		if filepath.Base(name) == "aaaa0001" {
+			return &os.PathError{Op: "remove", Path: name, Err: syscall.EACCES}
+		}
+		return os.Remove(name)
+	}
+
+	res := s.EvictOnStartup()
+
+	if len(res.DeleteFailures) != 1 || res.DeleteFailures[0].Hash != "aaaa0001" {
+		t.Errorf("DeleteFailures = %v, want one for aaaa0001", res.DeleteFailures)
+	}
+	if want := []string{"aaaa0002"}; !slices.Equal(res.Evicted, want) {
+		t.Errorf("Evicted = %v, want %v", res.Evicted, want)
+	}
+	if fileExists(t, dir, "aaaa0002") {
+		t.Error("aaaa0002 not deleted")
+	}
+	// The failed file left the index; the store keeps working.
+	if s.Exists("aaaa0001") {
+		t.Error("aaaa0001 still indexed")
+	}
+	mustSave(t, s, "aaaa0005", []byte("ok"))
+	if _, err := s.Load("aaaa0005"); err != nil {
+		t.Errorf("Load after failure: %v", err)
 	}
 }

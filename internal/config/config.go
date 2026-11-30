@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -13,6 +14,8 @@ type Config struct {
 	MaxArtifactSize int64
 	CacheDir        string
 	MaxMemory       int64
+	MaxAge          time.Duration // artifacts older than this are deleted at startup
+	MaxDiskSize     int64         // cap on the total size of the artifacts on disk
 }
 
 func LoadConfig() (*Config, error) {
@@ -49,12 +52,35 @@ func LoadConfig() (*Config, error) {
 		maxMemory = parsed
 	}
 
+	maxAge := 7 * 24 * time.Hour // Default: 7 days
+	if maxAgeStr := os.Getenv("PORTABLE_NX_CACHE_MAX_AGE_DAYS"); maxAgeStr != "" {
+		days, err := strconv.Atoi(strings.TrimSpace(maxAgeStr))
+		if err != nil || days <= 0 {
+			return nil, fmt.Errorf("invalid PORTABLE_NX_CACHE_MAX_AGE_DAYS: %q is not a positive whole number of days", maxAgeStr)
+		}
+		maxAge = time.Duration(days) * 24 * time.Hour
+	}
+
+	maxDiskSize := int64(500 * 1024 * 1024) // Default: 500MB
+	if maxDiskSizeStr := os.Getenv("PORTABLE_NX_CACHE_MAX_DISK_SIZE"); maxDiskSizeStr != "" {
+		parsed, err := parseSize(maxDiskSizeStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid PORTABLE_NX_CACHE_MAX_DISK_SIZE: %v", err)
+		}
+		maxDiskSize = parsed
+	}
+	if maxDiskSize < maxSize {
+		return nil, fmt.Errorf("PORTABLE_NX_CACHE_MAX_DISK_SIZE (%d bytes) must be at least PORTABLE_NX_CACHE_MAX_ARTIFACT_SIZE (%d bytes)", maxDiskSize, maxSize)
+	}
+
 	return &Config{
 		Token:           token,
 		Port:            port,
 		MaxArtifactSize: maxSize,
 		CacheDir:        cacheDir,
 		MaxMemory:       maxMemory,
+		MaxAge:          maxAge,
+		MaxDiskSize:     maxDiskSize,
 	}, nil
 }
 

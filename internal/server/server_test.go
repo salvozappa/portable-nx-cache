@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
@@ -494,6 +495,61 @@ func TestHandlers_NotReady(t *testing.T) {
 	}
 	if w := doGet(server, "abc12300"); w.Code != 503 {
 		t.Errorf("GET = %d, want 503", w.Code)
+	}
+}
+
+func TestHandlePut_EvictionRemovesFromMemory(t *testing.T) {
+	const mib = 1024 * 1024
+	cacheDir := t.TempDir()
+	now := time.Now()
+	hashes := []string{"aaaa0001", "aaaa0002", "aaaa0003"}
+	for i, h := range hashes {
+		path := filepath.Join(cacheDir, h)
+		if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, mib), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mtime := now.Add(-time.Duration(3-i) * time.Minute)
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := newTestServer(t, withCacheDir(cacheDir), withMaxArtifactSize(mib), func(o *Options) {
+		o.MaxDiskSize = 3 * mib
+	})
+
+	// Load the oldest artifact into memory.
+	if w := doGet(server, "aaaa0001"); w.Code != 200 {
+		t.Fatalf("GET oldest = %d", w.Code)
+	}
+	if w := doPut(server, "aaaa0004", bytes.NewReader(bytes.Repeat([]byte{'y'}, mib))); w.Code != 200 {
+		t.Fatalf("PUT = %d", w.Code)
+	}
+	if w := doGet(server, "aaaa0001"); w.Code != 404 {
+		t.Errorf("GET evicted artifact = %d, want 404 (removed from memory too)", w.Code)
+	}
+	if w := doGet(server, "aaaa0004"); w.Code != 200 {
+		t.Errorf("GET new artifact = %d, want 200", w.Code)
+	}
+}
+
+func TestInitCache_EvictsOldArtifacts(t *testing.T) {
+	cacheDir := t.TempDir()
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	for _, h := range []string{"0dd00001", "1e000001"} {
+		if err := os.WriteFile(filepath.Join(cacheDir, h), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(filepath.Join(cacheDir, "0dd00001"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	server := newTestServer(t, withCacheDir(cacheDir), func(o *Options) { o.MaxAge = 7 * 24 * time.Hour })
+
+	if w := doGet(server, "0dd00001"); w.Code != 404 {
+		t.Errorf("GET old artifact = %d, want 404", w.Code)
+	}
+	if w := doGet(server, "1e000001"); w.Code != 200 {
+		t.Errorf("GET recent artifact = %d, want 200", w.Code)
 	}
 }
 
