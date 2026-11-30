@@ -20,12 +20,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	srv := server.NewCacheServer(
-		cfg.Token,
-		cfg.MaxArtifactSize,
-		cfg.CacheDir,
-		cfg.MaxMemory,
-	)
+	srv := server.NewCacheServer(server.Options{
+		Token:           cfg.Token,
+		MaxArtifactSize: cfg.MaxArtifactSize,
+		CacheDir:        cfg.CacheDir,
+		MaxMemory:       cfg.MaxMemory,
+	})
 
 	// Initialize cache (list disk artifacts)
 	if err := srv.InitCache(); err != nil {

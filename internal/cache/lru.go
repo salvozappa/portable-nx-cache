@@ -96,3 +96,17 @@ func (lru *LRUCache) Stats() (items int, bytes int64) {
 
 	return len(lru.items), lru.size
 }
+
+// Remove deletes hash from the cache. It reports whether hash was present.
+func (lru *LRUCache) Remove(hash string) bool {
+	lru.mu.Lock()
+	defer lru.mu.Unlock()
+	item, ok := lru.items[hash]
+	if !ok {
+		return false
+	}
+	lru.size -= item.size
+	lru.accessList.Remove(item.element)
+	delete(lru.items, hash)
+	return true
+}

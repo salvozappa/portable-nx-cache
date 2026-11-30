@@ -169,3 +169,32 @@ func TestLRUCache_UpdateExisting(t *testing.T) {
 		t.Errorf("Expected 8 bytes, got %d", bytes)
 	}
 }
+
+func TestLRU_Remove(t *testing.T) {
+	lru := NewLRUCache(1024)
+	lru.Put("aaaa0001", []byte("12345"))
+	lru.Put("aaaa0002", []byte("123"))
+
+	if !lru.Remove("aaaa0001") {
+		t.Error("Remove of a present hash returned false")
+	}
+	if _, ok := lru.Get("aaaa0001"); ok {
+		t.Error("removed hash is still cached")
+	}
+	if items, size := lru.Stats(); items != 1 || size != 3 {
+		t.Errorf("Stats = %d, %d; want 1, 3", items, size)
+	}
+	if lru.Remove("aaaa0001") {
+		t.Error("Remove of a missing hash returned true")
+	}
+
+	// Safe in parallel with Get and Put (run with -race).
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(3)
+		go func() { defer wg.Done(); lru.Put("aaaa0003", []byte("x")) }()
+		go func() { defer wg.Done(); lru.Get("aaaa0003") }()
+		go func() { defer wg.Done(); lru.Remove("aaaa0003") }()
+	}
+	wg.Wait()
+}
