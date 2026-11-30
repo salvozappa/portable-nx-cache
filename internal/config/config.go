@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ type Config struct {
 	MaxMemory       int64
 	MaxAge          time.Duration // artifacts older than this are deleted at startup
 	MaxDiskSize     int64         // cap on the total size of the artifacts on disk
+	LogLevel        slog.Level
 }
 
 func LoadConfig() (*Config, error) {
@@ -73,6 +75,15 @@ func LoadConfig() (*Config, error) {
 		return nil, fmt.Errorf("PORTABLE_NX_CACHE_MAX_DISK_SIZE (%d bytes) must be at least PORTABLE_NX_CACHE_MAX_ARTIFACT_SIZE (%d bytes)", maxDiskSize, maxSize)
 	}
 
+	logLevel := slog.LevelInfo
+	if logLevelStr := os.Getenv("PORTABLE_NX_CACHE_LOG_LEVEL"); logLevelStr != "" {
+		parsed, err := parseLogLevel(logLevelStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid PORTABLE_NX_CACHE_LOG_LEVEL: %v", err)
+		}
+		logLevel = parsed
+	}
+
 	return &Config{
 		Token:           token,
 		Port:            port,
@@ -81,7 +92,24 @@ func LoadConfig() (*Config, error) {
 		MaxMemory:       maxMemory,
 		MaxAge:          maxAge,
 		MaxDiskSize:     maxDiskSize,
+		LogLevel:        logLevel,
 	}, nil
+}
+
+// parseLogLevel accepts debug, info, warn and error, in any case. Unlike
+// slog.Level's UnmarshalText, it rejects offsets such as "info+2".
+func parseLogLevel(s string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info":
+		return slog.LevelInfo, nil
+	case "warn":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	}
+	return 0, fmt.Errorf("%q is not one of debug, info, warn, error", s)
 }
 
 func parseSize(s string) (int64, error) {

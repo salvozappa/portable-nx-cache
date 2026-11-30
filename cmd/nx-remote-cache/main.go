@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,8 +19,23 @@ import (
 func main() {
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		log.Fatal(err)
+		// The logger depends on the configuration, so it doesn't exist yet.
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
 	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(logger)
+
+	logger.Info("server starting",
+		"port", cfg.Port,
+		"cache_dir", cfg.CacheDir,
+		"max_memory_bytes", cfg.MaxMemory,
+		"max_artifact_bytes", cfg.MaxArtifactSize,
+		"max_age_days", int(cfg.MaxAge/(24*time.Hour)),
+		"max_disk_bytes", cfg.MaxDiskSize,
+		"log_level", strings.ToLower(cfg.LogLevel.String()),
+	)
 
 	srv := server.NewCacheServer(server.Options{
 		Token:           cfg.Token,
@@ -27,48 +44,39 @@ func main() {
 		MaxMemory:       cfg.MaxMemory,
 		MaxAge:          cfg.MaxAge,
 		MaxDiskSize:     cfg.MaxDiskSize,
+		Logger:          logger,
 	})
 
-	// Initialize cache (list disk artifacts)
+	// Open the cache directory and evict. On failure, keep serving: /ready
+	// and the cache routes answer 503.
 	if err := srv.InitCache(); err != nil {
-		log.Printf("Warning: failed to initialize cache: %v", err)
+		logger.Error("failed to initialize cache; answering 503", "error", err)
 	}
 
-	http.HandleFunc("PUT /v1/cache/", srv.AuthMiddleware(srv.HandlePut))
-	http.HandleFunc("GET /v1/cache/", srv.AuthMiddleware(srv.HandleGet))
-	http.HandleFunc("GET /ready", srv.HandleReady)
-
-	addr := fmt.Sprintf(":%s", cfg.Port)
 	httpServer := &http.Server{
-		Addr:    addr,
-		Handler: http.DefaultServeMux,
+		Addr:    ":" + cfg.Port,
+		Handler: srv.Handler(),
 	}
 
-	// Start server in goroutine
 	go func() {
-		log.Printf("Starting Portable Nx Cache server on %s", addr)
-		log.Printf("Cache directory: %s", cfg.CacheDir)
-		log.Printf("Max memory: %d MB", cfg.MaxMemory/(1024*1024))
-
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Server error: %v", err)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("server error", "error", err)
+			os.Exit(1)
 		}
 	}()
 
-	// Wait for shutdown signal
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
-	<-stop
+	sig := <-stop
 
-	log.Println("Shutting down server...")
+	logger.Info("shutdown started", "signal", sig.String())
 
-	// Graceful shutdown with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	if err := httpServer.Shutdown(ctx); err != nil {
-		log.Printf("Server shutdown error: %v", err)
+		logger.Error("shutdown error", "error", err)
 	}
 
-	log.Println("Server stopped gracefully")
+	logger.Info("server stopped", "signal", sig.String())
 }

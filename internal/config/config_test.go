@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -272,6 +273,46 @@ func TestLoadConfig_Eviction(t *testing.T) {
 			}
 			if cfg.MaxDiskSize != tt.wantDisk {
 				t.Errorf("MaxDiskSize = %d, want %d", cfg.MaxDiskSize, tt.wantDisk)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_LogLevel(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    slog.Level
+		wantErr bool
+	}{
+		{"", slog.LevelInfo, false},
+		{"debug", slog.LevelDebug, false},
+		{"DEBUG", slog.LevelDebug, false},
+		{"info", slog.LevelInfo, false},
+		{"INFO", slog.LevelInfo, false},
+		{"warn", slog.LevelWarn, false},
+		{"WARN", slog.LevelWarn, false},
+		{"error", slog.LevelError, false},
+		{"Error", slog.LevelError, false},
+		{"verbose", 0, true},
+		{"info+2", 0, true},
+		{"3", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("PORTABLE_NX_CACHE_TOKEN", "test-token")
+			t.Setenv("PORTABLE_NX_CACHE_LOG_LEVEL", tt.value)
+			cfg, err := LoadConfig()
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "PORTABLE_NX_CACHE_LOG_LEVEL") {
+					t.Errorf("error = %v, want one naming PORTABLE_NX_CACHE_LOG_LEVEL", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LogLevel != tt.want {
+				t.Errorf("LogLevel = %v, want %v", cfg.LogLevel, tt.want)
 			}
 		})
 	}
