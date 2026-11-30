@@ -3,6 +3,9 @@ package server
 import (
 	"bytes"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/salvozappa/portable-nx-cache/internal/cache"
@@ -141,6 +144,81 @@ func TestHandlePut_ExceedsMaxSize(t *testing.T) {
 	}
 }
 
+// invalidHashPaths are request paths whose hash fails validation. The
+// handlers are called directly, so "." and ".." reach them (over HTTP the
+// mux redirects those first).
+var invalidHashPaths = []string{
+	"/v1/cache/..",
+	"/v1/cache/.",
+	"/v1/cache/xyz12345",
+	"/v1/cache/1234567",
+	"/v1/cache/..%5C..%5Cevil0000",
+	"/v1/cache/12345678/extra",
+}
+
+// dirEntries returns the names in dir, failing the test on error.
+func dirEntries(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func TestHandlePut_InvalidHashValue(t *testing.T) {
+	for _, path := range invalidHashPaths {
+		t.Run(path, func(t *testing.T) {
+			parent := t.TempDir()
+			cacheDir := filepath.Join(parent, "cache")
+			if err := os.Mkdir(cacheDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
+
+			req := httptest.NewRequest("PUT", path, bytes.NewReader([]byte("data")))
+			w := httptest.NewRecorder()
+			server.HandlePut(w, req)
+
+			if w.Code != 400 {
+				t.Errorf("status = %d, want 400", w.Code)
+			}
+			if got := strings.TrimSpace(w.Body.String()); got != "Invalid hash format" {
+				t.Errorf("body = %q, want %q", got, "Invalid hash format")
+			}
+			if names := dirEntries(t, parent); len(names) != 1 || names[0] != "cache" {
+				t.Errorf("parent of cache dir contains %v, want only [cache]", names)
+			}
+			if names := dirEntries(t, cacheDir); len(names) != 0 {
+				t.Errorf("cache dir contains %v, want nothing", names)
+			}
+		})
+	}
+}
+
+func TestHandleGet_InvalidHashValue(t *testing.T) {
+	for _, path := range invalidHashPaths {
+		t.Run(path, func(t *testing.T) {
+			server := NewCacheServer(testToken, testMaxSize, t.TempDir(), testMaxMemory)
+
+			req := httptest.NewRequest("GET", path, nil)
+			w := httptest.NewRecorder()
+			server.HandleGet(w, req)
+
+			if w.Code != 400 {
+				t.Errorf("status = %d, want 400", w.Code)
+			}
+			if got := strings.TrimSpace(w.Body.String()); got != "Invalid hash format" {
+				t.Errorf("body = %q, want %q", got, "Invalid hash format")
+			}
+		})
+	}
+}
+
 func TestHandleGet_Success(t *testing.T) {
 	cacheDir := t.TempDir()
 	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
@@ -213,6 +291,8 @@ func TestExtractHash(t *testing.T) {
 		{"/v1/cache/abc123", "abc123"},
 		{"v1/cache/test", "test"},
 		{"/v1/cache/test/", "test"},
+		{"/v1/cache/12345678/", "12345678"},
+		{"/v1/cache/12345678/extra", ""},
 		{"/invalid/path", ""},
 		{"/v1/wrong/hash", ""},
 		{"", ""},
@@ -261,7 +341,7 @@ func TestServer_LRUCacheHit(t *testing.T) {
 	cacheDir := t.TempDir()
 	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
-	hash := "abc123"
+	hash := "abc12300"
 
 	// PUT artifact
 	req := httptest.NewRequest("PUT", "/v1/cache/"+hash, bytes.NewReader(data))
@@ -301,7 +381,7 @@ func TestServer_DiskPersistence(t *testing.T) {
 	cacheDir := t.TempDir()
 	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
-	hash := "xyz789"
+	hash := "0789abcd"
 
 	// PUT artifact
 	req := httptest.NewRequest("PUT", "/v1/cache/"+hash, bytes.NewReader(data))
@@ -327,7 +407,7 @@ func TestServer_LazyLoading(t *testing.T) {
 	cacheDir := t.TempDir()
 	server := NewCacheServer(testToken, testMaxSize, cacheDir, testMaxMemory)
 	data := []byte("test cache data")
-	hash := "def456"
+	hash := "def45600"
 
 	// Manually create artifact on disk (simulating existing cache)
 	err := cache.SaveArtifact(cacheDir, hash, data)

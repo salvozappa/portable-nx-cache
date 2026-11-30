@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,7 @@ import (
 func TestSaveAndLoadArtifact(t *testing.T) {
 	cacheDir := t.TempDir()
 
-	hash := "abc123"
+	hash := "abc12300"
 	data := []byte("test artifact data")
 
 	// Save artifact
@@ -33,7 +34,7 @@ func TestListCacheKeys(t *testing.T) {
 	cacheDir := t.TempDir()
 
 	// Create some test files
-	files := []string{"hash1", "hash2", "hash3"}
+	files := []string{"aaaa0001", "aaaa0002", "aaaa0003"}
 	for _, file := range files {
 		err := SaveArtifact(cacheDir, file, []byte("data"))
 		if err != nil {
@@ -67,7 +68,7 @@ func TestListCacheKeys(t *testing.T) {
 func TestLoadArtifact_NotFound(t *testing.T) {
 	cacheDir := t.TempDir()
 
-	_, err := LoadArtifact(cacheDir, "nonexistent")
+	_, err := LoadArtifact(cacheDir, "99999999")
 	if err == nil {
 		t.Error("Expected error when loading nonexistent artifact")
 	}
@@ -121,7 +122,7 @@ func TestListCacheKeys_SkipsHiddenFiles(t *testing.T) {
 	cacheDir := t.TempDir()
 
 	// Create regular file
-	err := SaveArtifact(cacheDir, "hash1", []byte("data"))
+	err := SaveArtifact(cacheDir, "aaaa0001", []byte("data"))
 	if err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
@@ -144,8 +145,8 @@ func TestListCacheKeys_SkipsHiddenFiles(t *testing.T) {
 		t.Errorf("Expected 1 key, got %d", len(keys))
 	}
 
-	if len(keys) > 0 && keys[0] != "hash1" {
-		t.Errorf("Expected hash1, got %s", keys[0])
+	if len(keys) > 0 && keys[0] != "aaaa0001" {
+		t.Errorf("Expected aaaa0001, got %s", keys[0])
 	}
 }
 
@@ -153,7 +154,7 @@ func TestListCacheKeys_SkipsDirectories(t *testing.T) {
 	cacheDir := t.TempDir()
 
 	// Create regular file
-	err := SaveArtifact(cacheDir, "hash1", []byte("data"))
+	err := SaveArtifact(cacheDir, "aaaa0001", []byte("data"))
 	if err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
@@ -176,7 +177,44 @@ func TestListCacheKeys_SkipsDirectories(t *testing.T) {
 		t.Errorf("Expected 1 key, got %d", len(keys))
 	}
 
-	if len(keys) > 0 && keys[0] != "hash1" {
-		t.Errorf("Expected hash1, got %s", keys[0])
+	if len(keys) > 0 && keys[0] != "aaaa0001" {
+		t.Errorf("Expected aaaa0001, got %s", keys[0])
+	}
+}
+
+func TestArtifact_InvalidHash(t *testing.T) {
+	parent := t.TempDir()
+	cacheDir := filepath.Join(parent, "cache")
+
+	if err := SaveArtifact(cacheDir, "..", []byte("data")); !errors.Is(err, ErrInvalidHash) {
+		t.Errorf("SaveArtifact(..) error = %v, want ErrInvalidHash", err)
+	}
+	if _, err := LoadArtifact(cacheDir, ".."); !errors.Is(err, ErrInvalidHash) {
+		t.Errorf("LoadArtifact(..) error = %v, want ErrInvalidHash", err)
+	}
+	if entries, _ := os.ReadDir(parent); len(entries) != 0 {
+		t.Errorf("expected nothing created in %s, found %d entries", parent, len(entries))
+	}
+}
+
+func TestListCacheKeys_SkipsInvalidNames(t *testing.T) {
+	cacheDir := t.TempDir()
+	if err := SaveArtifact(cacheDir, "aaaa0001", []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(cacheDir, "not-a-hash")
+	if err := os.WriteFile(other, []byte("user file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	keys, err := ListCacheKeys(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 || keys[0] != "aaaa0001" {
+		t.Errorf("keys = %v, want [aaaa0001]", keys)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("not-a-hash was removed: %v", err)
 	}
 }

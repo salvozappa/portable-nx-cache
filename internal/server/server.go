@@ -41,8 +41,8 @@ func (cs *CacheServer) InitCache() error {
 
 func (cs *CacheServer) HandlePut(w http.ResponseWriter, r *http.Request) {
 	hash := extractHash(r.URL.Path)
-	if hash == "" {
-		http.Error(w, "Invalid hash in URL", http.StatusBadRequest)
+	if !cache.ValidHash(hash) {
+		http.Error(w, "Invalid hash format", http.StatusBadRequest)
 		return
 	}
 
@@ -84,8 +84,8 @@ func (cs *CacheServer) HandlePut(w http.ResponseWriter, r *http.Request) {
 
 func (cs *CacheServer) HandleGet(w http.ResponseWriter, r *http.Request) {
 	hash := extractHash(r.URL.Path)
-	if hash == "" {
-		http.Error(w, "Invalid hash in URL", http.StatusBadRequest)
+	if !cache.ValidHash(hash) {
+		http.Error(w, "Invalid hash format", http.StatusBadRequest)
 		return
 	}
 
@@ -125,9 +125,12 @@ func (cs *CacheServer) HandleReady(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// extractHash returns the hash from a path of the form /v1/cache/{hash}, or
+// "" if the path has any other shape. One trailing slash is accepted. The
+// hash itself is not validated; see cache.ValidHash.
 func extractHash(path string) string {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) >= 3 && parts[0] == "v1" && parts[1] == "cache" {
+	if len(parts) == 3 && parts[0] == "v1" && parts[1] == "cache" {
 		return parts[2]
 	}
 	return ""

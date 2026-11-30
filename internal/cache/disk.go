@@ -1,10 +1,14 @@
 package cache
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
+
+// ErrInvalidHash is returned for a hash that fails ValidHash.
+var ErrInvalidHash = errors.New("invalid hash")
 
 // ensureCacheDir creates the cache directory if it doesn't exist
 func ensureCacheDir(cacheDir string) error {
@@ -24,8 +28,9 @@ func ListCacheKeys(cacheDir string) ([]string, error) {
 
 	keys := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		// Skip directories and hidden files
-		if entry.IsDir() || entry.Name()[0] == '.' {
+		// Skip directories, hidden files and anything that isn't named like
+		// an artifact.
+		if entry.IsDir() || !ValidHash(entry.Name()) {
 			continue
 		}
 		keys = append(keys, entry.Name())
@@ -36,6 +41,9 @@ func ListCacheKeys(cacheDir string) ([]string, error) {
 
 // LoadArtifact reads a single artifact from disk
 func LoadArtifact(cacheDir, hash string) ([]byte, error) {
+	if !ValidHash(hash) {
+		return nil, ErrInvalidHash
+	}
 	path := filepath.Join(cacheDir, hash)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,6 +54,9 @@ func LoadArtifact(cacheDir, hash string) ([]byte, error) {
 
 // SaveArtifact writes a single artifact to disk
 func SaveArtifact(cacheDir, hash string, data []byte) error {
+	if !ValidHash(hash) {
+		return ErrInvalidHash
+	}
 	if err := ensureCacheDir(cacheDir); err != nil {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
