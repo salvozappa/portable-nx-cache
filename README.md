@@ -181,7 +181,7 @@ After every upload, if the total size is above `PORTABLE_NX_CACHE_MAX_DISK_SIZE`
 
 Artifacts are ordered by upload time, oldest first (by hash for equal times). Reading an artifact doesn't change its place: an artifact that is still in use is deleted once it is older than the age limit, and the next build that needs it uploads it again. Deleted artifacts are also removed from memory, so they aren't served afterwards.
 
-The upload time is the artifact file's modification time. The age limit therefore relies on your CI cache keeping modification times when it saves and restores the cache directory. GitLab Runner's default cache archiver keeps them. If your CI cache sets every file's modification time to the time of the restore, every artifact looks new at startup and the age limit deletes nothing; the size cap still applies. The `oldest_artifact_age` field of the `cache directory opened` log line shows which case you are in.
+The upload time is the artifact file's modification time. The age limit therefore relies on your CI cache keeping modification times when it saves and restores the cache directory. GitLab Runner keeps them, with both its default cache archiver and `FF_USE_FASTZIP` (checked with GitLab Runner 19.6.1). If your CI cache sets every file's modification time to the time of the restore, every artifact looks new at startup and the age limit deletes nothing; the size cap still applies. The `oldest_artifact_age` field of the `cache directory opened` log line shows which case you are in.
 
 Files in the cache directory that aren't artifacts (names that aren't valid hashes, and subdirectories) are neither counted nor deleted.
 
